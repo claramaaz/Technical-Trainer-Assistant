@@ -1,7 +1,7 @@
 # Evaluation run `2026-11-11-text`
 
 - Date (UTC): 2026-11-11 11:20; git commit: 1fff135
-- Model: BAAI/bge-small-en-v1.5; threshold: 0.65; top 5
+- Model: gemini-embedding-001; thresholds (no answer, low confidence): (0.64, 0.66); top 5
 - Retrieval mode: text
 - Questions: 50 (42 answerable, 8 no-answer)
 - own = only the question's handbook; all = every searchable handbook
@@ -9,9 +9,9 @@
 | Scope | Metric rule | Questions | Hit@1 | Hit@5 | MRR@5 |
 | --- | --- | --- | --- | --- | --- |
 | own | auto (expected figure) | 42 | 0.643 | 0.833 | 0.720 |
-| own | human (scored 2) | 0 of 42 judged | n/a | n/a | n/a |
+| own | human (scored 2) | 42 of 42 judged | 0.667 | 0.881 | 0.743 |
 | all | auto (expected figure) | 42 | 0.524 | 0.786 | 0.639 |
-| all | human (scored 2) | 0 of 42 judged | n/a | n/a | n/a |
+| all | human (scored 2) | 42 of 42 judged | 0.643 | 0.833 | 0.722 |
 
 By question type (auto rule):
 

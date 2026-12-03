@@ -506,3 +506,8 @@ One entry per significant delegation to an AI tool. Record what was wrong, even 
 - **What Claude did NOT do:** the y/n judgements, made by Clara on the page images.
 - **Result:** 30/30 (pre-check also 30/30). **How we checked it:** script run on Clara's PC; every page image path verified to exist; no unit test yet for this script.
 - **Commit / PR:** branch `feature/P7-51-chat`
+
+### 4 Dec, human judgements merged and scored
+- **What Claude did:** merged Clara's exported judgements (`make_judge_page.py merge`), re-scored the runs 2026-11-11-text, 2026-11-13-gemini and 2026-11-13-gemini-t, and wrote the human-judgement table in EVALUATION 4.2.
+- **What Claude did NOT do:** the 2/1/0 scores; all 397 were given by Clara on the judging page (Claude declined to score them).
+- **How we checked it:** after the merge, 0 pairs left without a score in judgements.csv; 170 new scores for Q026-Q044.

@@ -511,13 +511,22 @@ Questions that moved (own rank of the expected figure, baseline -> rewrite):
 | topic (30) | all | 0.600 / 0.900 / 0.736 | 0.833 / 0.933 / 0.878 |
 | symptom (12) | all | 0.333 / 0.500 / 0.396 | 0.500 / 0.833 / 0.632 |
 
+**Results (human judgements, SPEC 5.3; a hit = a returned figure scored 2).** All 437 (question, figure) pairs returned by the two runs are judged (`evaluation/judgements.csv`: 397 by Clara, 14 Nov and 4 Dec 2026, plus the 40 expected figures). Scored with `python evaluation/run_eval.py score <run>`.
+
+| Scope | bge-small (`2026-11-11-text`) | Gemini (`2026-11-13-gemini`) |
+| --- | --- | --- |
+| own | 0.667 / 0.881 / 0.743 | **0.929 / 0.952 / 0.940** |
+| all | 0.643 / 0.833 / 0.722 | **0.833 / 0.952 / 0.885** |
+
+The human numbers are higher than the automatic ones because a figure other than the expected one is often judged correct (for example a 25C figure answering a 15B question in the all scope). The improvement holds under both rules: Hit@1 +0.262 (own) and +0.190 (all) with human judgements. Limit: one judge for all pairs.
+
 Still not in the top 5 with Gemini (both scopes): Q006 (15B 4-7), Q030 (25C 17-5), Q032 (25C 5-17). With both handbooks, a figure of the other handbook is often first (Q001, Q004, Q020, Q022, Q033, Q034): the two handbooks cover the same topics.
 
 **Thresholds (PROVISIONAL).** Gemini scores are on another scale than bge and are compressed (top-1 scores about 0.56-0.82), so the bge thresholds (0.65 / 0.70) cannot be reused. All scope top-1 scores: no-answer questions 0.564-0.652 (highest Q025 0.652, then Q047 0.639); lowest correct answerable 0.645 (Q005, Q027). Chosen: **no answer below 0.64, low confidence below 0.66** (`MODEL_THRESHOLDS` in `backend/retrieval.py`). Expected effect on this set: 7/8 no-answer questions refused, no answerable question refused; Q025, Q005, Q027 and Q032 shown with the low-confidence notice, and in the chat the P7-50 rule turns an LLM refusal on a low-confidence match (expected for Q025) into "no answer". Confirmed by the run with these thresholds (`2026-11-13-gemini-t`, 13 Nov): no-answer accuracy 7/8 in both scopes (Q025 answered, with the low-confidence notice), 0/42 answerable questions refused; Hit@1 / Hit@5 / MRR unchanged (thresholds only decide whether to answer).
 
 **Limits.**
 - The thresholds were chosen on the same 50 questions they are tested on (same limit as bge, section 3.5); the margin is very small (0.645 vs 0.652).
-- Automatic rule only; the human judgements (`judgements.csv`, 397 pairs still to judge) are not done yet.
+- The human judgements were added on 4 Dec 2026 (table above); one judge.
 - Gemini is a hosted API: each question costs one request (free tier) and adds network time; if the API fails, the question fails (no local fallback yet).
 - One run (embeddings are deterministic, so a re-run should give the same ranking).
 

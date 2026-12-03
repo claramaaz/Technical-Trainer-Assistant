@@ -15,7 +15,7 @@ Final-year project (ESIB-USJ, supervisor Mr. Georges Salloum). A learner asks a 
 - db/migrations/  numbered SQL files (no Alembic)
 - frontend/    React (Vite); FastAPI serves frontend/dist
 - docs/        SPEC.md, EVALUATION.md, AI_LOG.md
-- Database: PostgreSQL + pgvector in Docker, host port 5433, always 127.0.0.1. Embeddings: BAAI/bge-small-en-v1.5 (384 dims). LLM settings only in .env: LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL, LLM_API_KEY.
+- Database: PostgreSQL + pgvector in Docker, host port 5433, always 127.0.0.1. Embeddings: Google Gemini gemini-embedding-001 (768 dims). LLM settings only in .env: LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL, LLM_API_KEY.
 
 ## Commands (PowerShell, repository root, .venv active)
 - .\.venv\Scripts\Activate.ps1
