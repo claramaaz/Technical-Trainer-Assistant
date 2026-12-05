@@ -142,3 +142,74 @@ def test_the_rewrite_is_used_by_the_ranking(index, monkeypatch):
     run_eval.run_questions(QUESTIONS[:1], index, embed=VECTORS.__getitem__, k=3, mode="text",
                            reformulated={"Q1": "rewritten"})
     assert len(seen) == 4 and set(seen) == {"rewritten"}         # ranking + threshold, in both scopes
+
+
+# --- PR #37 review: 'score' must never rewrite a run's summary.md (runs are evidence) ------------------
+
+def make_run_folder(tmp_path, monkeypatch, rows, summary_bytes, meta_text):
+    """A copy of a run folder in tmp_path, with the module's paths pointed at it."""
+    runs = tmp_path / "runs"
+    folder = runs / "old-run"
+    folder.mkdir(parents=True)
+    run_eval.write_csv(folder / "ranked.csv", run_eval.RANKED_FIELDS, rows)
+    (folder / "meta.txt").write_text(meta_text, encoding="utf-8")
+    if summary_bytes is not None:
+        (folder / "summary.md").write_bytes(summary_bytes)
+    questions = tmp_path / "questions.csv"
+    run_eval.write_csv(questions, ["id", "question", "type", "handbook", "figure_number"], QUESTIONS)
+    # Judged by hand from the fixture: Q1's expected figure is HB-A 3-1; HB-B 3-1 is the same diagram in the
+    # other handbook, so a person gives it 2 as well; HB-A 4-2 is unrelated. Q3 expects HB-A 4-2.
+    judgements = tmp_path / "judgements.csv"
+    run_eval.write_csv(judgements, run_eval.JUDGEMENT_FIELDS, [
+        {"question_id": q, "handbook_id": h, "figure_number": f, "score": s, "judge": "test", "note": ""}
+        for q, h, f, s in [("Q1", "HB-A", "3-1", "2"), ("Q1", "HB-B", "3-1", "2"), ("Q1", "HB-A", "4-2", "0"),
+                           ("Q3", "HB-A", "4-2", "2"), ("Q3", "HB-A", "3-1", "0"), ("Q3", "HB-B", "3-1", "0")]])
+    monkeypatch.setattr(run_eval, "RUNS", runs)
+    monkeypatch.setattr(run_eval, "QUESTIONS", questions)
+    monkeypatch.setattr(run_eval, "JUDGEMENTS", judgements)
+    # Today's settings are NOT the run's: if score used them, the file would name this model.
+    monkeypatch.setattr(run_eval.retrieval, "text_model", lambda: "CURRENT-MODEL")
+    monkeypatch.setattr(run_eval.retrieval, "thresholds", lambda: (0.11, 0.22))
+    return folder
+
+
+OLD_SUMMARY = (b"# Evaluation run `old-run`\r\n\r\n- Date (UTC): 2026-11-11 11:20; git commit: 1fff135\r\n"
+               b"- Model: OLD-MODEL; threshold: 0.65; top 5\r\n\r\n| own | human (scored 2) | 0 of 2 judged |\r\n")
+
+
+def test_score_leaves_summary_untouched_and_names_the_run_model(rows, tmp_path, monkeypatch):
+    folder = make_run_folder(tmp_path, monkeypatch, rows, OLD_SUMMARY,
+                             "date: 2026-11-11 11:20\ncommit: 1fff135\nmode: text\n")
+    run_eval.score_run("old-run")
+    assert (folder / "summary.md").read_bytes() == OLD_SUMMARY          # byte for byte
+    text = (folder / "human_scores.md").read_text(encoding="utf-8")
+    assert "OLD-MODEL; threshold: 0.65" in text
+    assert "CURRENT-MODEL" not in text and "0.11" not in text
+    # Hand count. all scope: Q1 auto rank 2 (HB-B 3-1 scores 0.90 > HB-A 3-1 0.80), Q3 auto rank 1
+    #   -> Hit@1 1/2, MRR (1/2 + 1)/2 = 0.75; human: HB-B 3-1 is scored 2, so both questions at rank 1.
+    assert "| all | auto (expected figure) | 2 | 0.500 | 1.000 | 0.750 |" in text
+    assert "| all | human (scored 2) | 2 of 2 judged | 1.000 | 1.000 | 1.000 |" in text
+    # own scope: Q1 searches HB-A only, so its expected figure is first.
+    assert "| own | auto (expected figure) | 2 | 1.000 | 1.000 | 1.000 |" in text
+
+
+def test_score_refuses_to_overwrite_human_scores_without_force(rows, tmp_path, monkeypatch):
+    folder = make_run_folder(tmp_path, monkeypatch, rows, OLD_SUMMARY, "mode: text\n")
+    (folder / "human_scores.md").write_text("kept", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        run_eval.score_run("old-run")
+    assert (folder / "human_scores.md").read_text(encoding="utf-8") == "kept"
+    run_eval.score_run("old-run", force=True)
+    assert "OLD-MODEL" in (folder / "human_scores.md").read_text(encoding="utf-8")
+
+
+def test_score_uses_meta_settings_and_never_guesses(rows, tmp_path, monkeypatch):
+    folder = make_run_folder(tmp_path, monkeypatch, rows, None,
+                             "mode: text\nmodel: META-MODEL\nthresholds: (0.64, 0.66)\n")
+    run_eval.score_run("old-run")
+    assert "META-MODEL; thresholds (no answer, low confidence): (0.64, 0.66)" in \
+        (folder / "human_scores.md").read_text(encoding="utf-8")
+    assert not (folder / "summary.md").exists()                      # score never creates it either
+    (folder / "meta.txt").write_text("mode: text\n", encoding="utf-8")   # no model anywhere: stop
+    with pytest.raises(SystemExit):
+        run_eval.score_run("old-run", force=True)
