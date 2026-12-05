@@ -3,7 +3,12 @@
 Usage (from the repository root, database running):
     python evaluation/run_eval.py run   <label> [text|image|joint|passages|hybrid]   # ask every question, write runs/<label>/
     python evaluation/run_eval.py run   <label> reformulated v1|v2   # P7-33: the LLM rewrites each question first
-    python evaluation/run_eval.py score <label>   # recompute the summary after judgements were added
+    python evaluation/run_eval.py score <label> [--force]   # human-judgement table -> runs/<label>/human_scores.md
+
+A run folder is evidence: 'run' writes summary.md once, when the run is made, and nothing rewrites it.
+'score' (after judgements were added) writes a NEW file, runs/<label>/human_scores.md, and refuses to
+overwrite it unless --force. It takes the model and thresholds of the run from the run's own files
+(meta.txt, or the "- Model:" line of its summary.md), never from the current .env / settings.
 
 The optional mode (P7-30) is the retrieval mode of backend/retrieval.py; without it, RETRIEVAL_MODE
 (environment or .env, default text). It is written in meta.txt and in the summary.
@@ -245,7 +250,7 @@ def reformulation_lines(rows):
 def summary_text(label, result, questions, meta, extra_lines=()):
     lines = [f"# Evaluation run `{label}`", "",
              f"- Date (UTC): {meta.get('date', '?')}; git commit: {meta.get('commit', '?')}",
-             f"- Model: {retrieval.text_model()}; thresholds (no answer, low confidence): {retrieval.thresholds()}; top {TOP_K}",
+             f"- Model: {meta.get('model', '?')}; thresholds (no answer, low confidence): {meta.get('thresholds', '?')}; top {TOP_K}",
              f"- Retrieval mode: {meta.get('mode', 'text')}" + mode_details(meta.get("mode", "text"))
              + (f"; rewrite prompt {meta['prompt']}" if meta.get("prompt") else ""),
              f"- Questions: {len(questions)} ({sum(answerable(q) for q in questions)} answerable, "
@@ -299,21 +304,68 @@ def check_label(label):
     return RUNS / label
 
 
-def score_run(label, meta=None):
+def read_meta(folder):
+    path = folder / "meta.txt"
+    if not path.exists():
+        return {}
+    return dict(r.split(": ", 1) for r in path.read_text(encoding="utf-8").splitlines() if ": " in r)
+
+
+def run_settings(folder, meta):
+    """Model and thresholds OF THE RUN, from its own files, never from the current settings.
+
+    Runs made after this change have "model" and "thresholds" in meta.txt. Older runs only have them in
+    the "- Model:" line that summary.md got when the run was made. If neither exists, stop: guessing
+    from today's .env is how the 4 Dec re-score put the wrong model on the 2026-11-11 evidence.
+    """
+    if meta.get("model"):
+        return (f"{meta['model']}; thresholds (no answer, low confidence): {meta.get('thresholds', '?')}; "
+                f"top {TOP_K}"), "meta.txt"
+    summary = folder / "summary.md"
+    if summary.exists():
+        for line in summary.read_text(encoding="utf-8").splitlines():
+            if line.startswith("- Model: "):
+                return line[len("- Model: "):], "summary.md"
+    sys.exit(f"{folder}: the run's model and thresholds are not in meta.txt or summary.md; "
+             "not guessing them from the current settings")
+
+
+def human_scores_text(label, result, settings, source, meta, judged_pairs):
+    lines = [f"# Human-judgement scores of run `{label}`", "",
+             f"- Run settings (from the run's {source}, written when the run was made): Model: {settings}",
+             f"- Run date (UTC): {meta.get('date', '?')}; git commit of the run: {meta.get('commit', '?')}; "
+             f"retrieval mode: {meta.get('mode', 'text')}",
+             f"- Judgements: evaluation/judgements.csv, {judged_pairs} judged pairs; scored on "
+             f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')} UTC at git commit {git_commit()}",
+             "- human = a hit is the first figure scored 2; computed only on questions whose figures are all judged",
+             "- The run's summary.md is not changed by this file.", "",
+             "| Scope | Metric rule | Questions | Hit@1 | Hit@5 | MRR@5 |", "| --- | --- | --- | --- | --- | --- |"]
+    for scope in SCOPES:
+        r = result[scope]
+        lines.append(f"| {scope} | auto (expected figure) | {r['answerable']} | {fmt(r['auto'])} |")
+        lines.append(f"| {scope} | human (scored 2) | {r['human_judged']} of {r['answerable']} judged | "
+                     f"{fmt(r['human'])} |")
+    return "\n".join(lines) + "\n"
+
+
+def score_run(label, force=False):
+    """Human-judgement table of an existing run, in runs/<label>/human_scores.md. Never writes summary.md."""
     folder = check_label(label)
     ranked = read_csv(folder / "ranked.csv")
     if not ranked:
         sys.exit(f"{folder / 'ranked.csv'} not found: run first")
-    meta = meta or dict(r.split(": ", 1) for r in (folder / "meta.txt").read_text(encoding="utf-8").splitlines()
-                        if ": " in r)
+    out = folder / "human_scores.md"
+    if out.exists() and not force:
+        sys.exit(f"{out} already exists: add --force to replace it")
+    meta = read_meta(folder)
+    settings, source = run_settings(folder, meta)
     questions = read_csv(QUESTIONS)
-    extra = reformulation_lines(read_csv(folder / "reformulations.csv"))
-    text = summary_text(label, evaluate_run(ranked, questions, scores_from(read_csv(JUDGEMENTS))), questions, meta,
-                        extra)
-    with open(folder / "summary.md", "w", encoding="utf-8", newline="\r\n") as fh:
+    scores = scores_from(read_csv(JUDGEMENTS))
+    text = human_scores_text(label, evaluate_run(ranked, questions, scores), settings, source, meta, len(scores))
+    with open(out, "w", encoding="utf-8", newline="\r\n") as fh:
         fh.write(text)
     print(text)
-    print(f"Saved to {folder / 'summary.md'}")
+    print(f"Saved to {out}")
 
 
 def reformulate_all(questions, prompt, reformulate_fn=None, sleep=time.sleep, say=print):
@@ -364,7 +416,9 @@ def run(label, mode=None, prompt=None):
         reformulation_rows, rewrites = reformulate_all(questions, prompt)
         write_csv(folder / "reformulations.csv", REFORMULATION_FIELDS, reformulation_rows)
     rows = run_questions(questions, retrieval.load_index(), mode=mode, reformulated=rewrites)
-    meta = {"date": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "commit": git_commit(), "mode": mode}
+    meta = {"date": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "commit": git_commit(), "mode": mode,
+            # the settings of THIS run, kept with it (score reads them from here, not from the current .env)
+            "model": retrieval.text_model(), "thresholds": str(retrieval.thresholds())}
     if prompt:
         meta["prompt"] = prompt
     write_csv(folder / "ranked.csv", RANKED_FIELDS, rows)
@@ -375,18 +429,25 @@ def run(label, mode=None, prompt=None):
     write_csv(JUDGEMENTS, JUDGEMENT_FIELDS, merged)
     todo = sum(1 for r in merged if not r["score"])
     print(f"{len(merged) - len(before)} new pairs added to {JUDGEMENTS.name}; {todo} still to judge.")
-    score_run(label, meta)
+    # summary.md is written once, now, while the folder is new; it is never rewritten afterwards
+    questions_rows = read_csv(QUESTIONS)
+    extra = reformulation_lines(read_csv(folder / "reformulations.csv"))
+    text = summary_text(label, evaluate_run(rows, questions_rows, scores_from(merged)), questions_rows, meta, extra)
+    with open(folder / "summary.md", "w", encoding="utf-8", newline="\r\n") as fh:
+        fh.write(text)
+    print(text)
+    print(f"Saved to {folder / 'summary.md'}")
 
 
 def main():
     args = sys.argv[1:]
     if args[:1] == ["run"] and len(args) in (2, 3, 4):
         run(args[1], args[2] if len(args) >= 3 else None, args[3] if len(args) == 4 else None)
-    elif args[:1] == ["score"] and len(args) == 2:
-        score_run(args[1])
+    elif args[:1] == ["score"] and (len(args) == 2 or (len(args) == 3 and args[2] == "--force")):
+        score_run(args[1], force=len(args) == 3)
     else:
         sys.exit("Usage: python evaluation/run_eval.py run <label> [text|image|joint|passages|hybrid]"
-                 "  |  run <label> reformulated v1|v2  |  score <label>")
+                 "  |  run <label> reformulated v1|v2  |  score <label> [--force]")
 
 
 if __name__ == "__main__":

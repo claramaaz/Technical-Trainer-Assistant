@@ -1,7 +1,7 @@
 # Evaluation run `2026-11-13-gemini`
 
 - Date (UTC): 2026-11-13 13:05; git commit: f8d417f
-- Model: gemini-embedding-001; thresholds (no answer, low confidence): (0.64, 0.66); top 5
+- Model: gemini-embedding-001; thresholds (no answer, low confidence): (0.0, 0.0); top 5
 - Retrieval mode: text
 - Questions: 50 (42 answerable, 8 no-answer)
 - own = only the question's handbook; all = every searchable handbook
@@ -9,9 +9,9 @@
 | Scope | Metric rule | Questions | Hit@1 | Hit@5 | MRR@5 |
 | --- | --- | --- | --- | --- | --- |
 | own | auto (expected figure) | 42 | 0.881 | 0.929 | 0.905 |
-| own | human (scored 2) | 42 of 42 judged | 0.929 | 0.952 | 0.940 |
+| own | human (scored 2) | 0 of 42 judged | n/a | n/a | n/a |
 | all | auto (expected figure) | 42 | 0.738 | 0.905 | 0.808 |
-| all | human (scored 2) | 42 of 42 judged | 0.833 | 0.952 | 0.885 |
+| all | human (scored 2) | 0 of 42 judged | n/a | n/a | n/a |
 
 By question type (auto rule):
 
