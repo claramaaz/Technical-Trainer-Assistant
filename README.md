@@ -16,7 +16,7 @@ It is built to work on a phone with a slow connection.
 Week 1 gate passed (24 Oct). Current milestone: Week 3 (baseline retrieval and the 50-question evaluation set).
 
 ## Links
-- Deployed application: *not deployed yet*
+- Deployed application: - Deployed application: https://flightwise-p7.azurewebsites.net (Azure App Service + Neon PostgreSQL/pgvector)
 - Task board (Jira): https://net-team-tx469yp7.atlassian.net/browse/P7
 
 ## Documents
