@@ -1,5 +1,9 @@
 # Local development database: PostgreSQL + pgvector (SPEC 2.5). Not for production.
 # Credentials come from .env (never committed); see .env.example.
+# Docker project name. Docker named the existing database volume after the old folder name,
+# so this is kept as-is: changing it would start an empty database. Internal ID only, not shown anywhere.
+name: technical-trainer-assistant
+
 services:
   db:
     image: pgvector/pgvector:0.8.7-pg17   # pgvector 0.8.7 on PostgreSQL 17
